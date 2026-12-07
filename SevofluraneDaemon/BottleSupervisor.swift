@@ -966,7 +966,7 @@ final class BottleSupervisor {
         )
         if !servicesEvidenceKept {
             servicesEvidenceKept = true
-            await keepStuckClientEvidence(.services, since: clientLaunchDate ?? .now)
+            servicesEvidenceKept = await keepStuckClientEvidence(.services, since: clientLaunchDate ?? .now)
         }
         await restartClient(reason: "client UI session dead (services never initialized)")
     }

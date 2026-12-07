@@ -59,6 +59,23 @@ struct ClientConsoleTrailTests {
     }
 
     @Test
+    func `a noisy replay still leaves room for the phase lines`() {
+        var trail = ClientConsoleTrail()
+        _ = (0 ..< 100).compactMap { trail.line(for: console("error", "boom \($0)", at: Double($0))) }
+        let phase = console("timeEnd", "SteamApp Init - Before Login total time: 627 ms", at: 200)
+        #expect(trail.line(for: phase) == "timeEnd: SteamApp Init - Before Login total time: 627 ms")
+    }
+
+    @Test
+    func `queries and secrets are kept out of the log`() {
+        var trail = ClientConsoleTrail()
+        let line = trail.line(for: console(
+            "error", "Failed to load https://api.steampowered.com/x?access_token=abc123 refresh_token=def456", at: 1,
+        ))
+        #expect(line == "error: Failed to load https://api.steampowered.com/x?… refresh_token=…")
+    }
+
+    @Test
     func `a CDP console event becomes a message with its arguments joined`() {
         let event: [String: Any] = [
             "method": "Runtime.consoleAPICalled",

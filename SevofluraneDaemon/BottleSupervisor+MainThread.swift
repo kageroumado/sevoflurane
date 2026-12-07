@@ -74,14 +74,17 @@ extension BottleSupervisor {
     /// sampled.
     ///
     /// - Parameter began: When the first probe of the episode went unanswered.
-    func keepStuckClientEvidence(_ probe: StuckClientSample.Probe, since began: Date) async {
+    /// Returns whether an episode was kept.
+    @discardableResult
+    func keepStuckClientEvidence(_ probe: StuckClientSample.Probe, since began: Date) async -> Bool {
         guard let kept = await StuckClientSample.capture(probe, began: began) else {
             log.log(.client, "found no steam.exe or web helper to sample")
-            return
+            return false
         }
         for line in StuckClientSample.lines(describing: kept) {
             log.log(.client, line)
         }
+        return true
     }
 
     /// Asks msync+ to wake threads a dead game left asleep before a stuck

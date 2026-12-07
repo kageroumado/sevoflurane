@@ -62,8 +62,10 @@ nonisolated struct ClientConsoleMessage: Sendable, Equatable {
 /// CDP replays the whole console to each new session, and the bridge
 /// reconnects within one client run, so a line already seen is skipped.
 nonisolated struct ClientConsoleTrail {
-    /// Lines logged per connection, so a console that keeps erroring cannot
-    /// fill the event log.
+    /// Errors and transport lines logged per connection, so a console that
+    /// keeps erroring cannot fill the event log. Phase lines are outside the
+    /// share: a run logs a few dozen at most, and they are what a stuck
+    /// client's log must end with.
     static let linesPerConnection = 40
     static let maxLineLength = 300
     /// Keys remembered for skipping replays: more than one client run's worth.
@@ -81,20 +83,34 @@ nonisolated struct ClientConsoleTrail {
     /// The line to log for `message`, or nil when it says nothing about
     /// startup, was logged already, or this connection used its share.
     mutating func line(for message: ClientConsoleMessage) -> String? {
-        guard Self.isMilestone(message), loggedThisConnection < Self.linesPerConnection else { return nil }
-        let text = Self.firstLine(of: message.text)
+        let isPhase = Self.isPhase(message)
+        guard isPhase || Self.isMilestone(message) else { return nil }
+        let text = Self.redacted(Self.firstLine(of: message.text))
         let key = "\(message.timestamp)|\(message.type)|\(text)"
         guard !seen.contains(key) else { return nil }
+        if !isPhase {
+            guard loggedThisConnection < Self.linesPerConnection else { return nil }
+            loggedThisConnection += 1
+        }
         remember(key)
-        loggedThisConnection += 1
         return message.type == "log" ? text : "\(message.type): \(text)"
+    }
+
+    /// A Steam init phase or its total: the lines that name how far startup got.
+    static func isPhase(_ message: ClientConsoleMessage) -> Bool {
+        switch message.type {
+        case "startGroupCollapsed", "startGroup", "timeEnd":
+            message.text.hasPrefix("SteamApp Init") || message.text.hasPrefix("WaitForServicesInitialized")
+        default:
+            false
+        }
     }
 
     static func isMilestone(_ message: ClientConsoleMessage) -> Bool {
         let text = message.text
         switch message.type {
         case "startGroupCollapsed", "startGroup", "timeEnd":
-            return text.hasPrefix("SteamApp Init") || text.hasPrefix("WaitForServicesInitialized")
+            return isPhase(message)
         case "error", "assert", "exception":
             return true
         default:
@@ -102,6 +118,17 @@ nonisolated struct ClientConsoleTrail {
                 || text.hasPrefix("WebUITransportStore")
                 || text.contains("FAILED TO INITIALIZE")
         }
+    }
+
+    /// The line with URL queries and fragments, and anything after a
+    /// token-, key-, password- or session-like name, replaced by `…`: the event
+    /// log goes into reports users share.
+    static func redacted(_ line: String) -> String {
+        var line = line.replacing(/(?i)(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#][^\s]*/) { "\($0.output.1)?…" }
+        line = line.replacing(
+            /(?i)\b([a-z_]*(?:token|key|password|passwd|secret|session|auth|cookie)[a-z_]*)(\s*[=:]\s*)\S+/,
+        ) { "\($0.output.1)\($0.output.2)…" }
+        return line
     }
 
     private static func firstLine(of text: String) -> String {
