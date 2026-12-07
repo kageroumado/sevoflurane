@@ -320,15 +320,24 @@ nonisolated enum D3DMetalInstaller {
     }
 
     /// The version a game gets: the user's choice when still installed,
-    /// otherwise the newest, or `nil` when they chose the engine's own.
-    static func active(inEngine engine: URL, preferences: UserDefaults = Preferences.shared) -> Installed? {
+    /// otherwise the newest version on record (``knownWindowsHalves``), then
+    /// the newest of any, or `nil` when they chose the engine's own.
+    ///
+    /// A version on record is one the engine's host callbacks were built
+    /// against; a newer toolkit can change that table, so it runs only when
+    /// it is the one installed or the user picks it.
+    static func active(
+        inEngine engine: URL,
+        preferences: UserDefaults = Preferences.shared,
+        records: [String: [String: String]] = knownWindowsHalves,
+    ) -> Installed? {
         let chosen = preferences.string(forKey: versionKey)
         if chosen == engineOwn { return nil }
         let available = installed(inEngine: engine)
         if let chosen, let match = available.first(where: { $0.version == chosen }) {
             return match
         }
-        return available.last
+        return available.last { records[$0.version] != nil } ?? available.last
     }
 
     /// `nil` asks for the engine's own copy — CrossOver's, or none at all.

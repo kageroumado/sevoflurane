@@ -489,6 +489,27 @@ struct D3DMetalInstallTests {
         #expect(D3DMetalInstaller.active(inEngine: engine, preferences: preferences)?.version == "4.0 beta 2")
     }
 
+    @Test
+    func `a newer toolkit off the record waits for the user's pick while one on record is installed`() async throws {
+        let dir = manager.temporaryDirectory.appendingPathComponent("d3dmetal-\(UUID().uuidString)")
+        defer { try? manager.removeItem(at: dir) }
+        let engine = dir.appendingPathComponent("engine")
+        let suite = "d3dmetal-tests-\(UUID().uuidString)"
+        let preferences = try #require(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let records = ["4.0 beta 2": [String: String]()]
+
+        _ = try await D3DMetalInstaller.install(from: toolkit("4.0 beta 3", in: dir), intoEngine: engine, vet: { _, _, _ in })
+        #expect(D3DMetalInstaller.active(inEngine: engine, preferences: preferences, records: records)?.version
+            == "4.0 beta 3")
+        _ = try await D3DMetalInstaller.install(from: toolkit("4.0 beta 2", in: dir), intoEngine: engine, vet: { _, _, _ in })
+        #expect(D3DMetalInstaller.active(inEngine: engine, preferences: preferences, records: records)?.version
+            == "4.0 beta 2")
+        preferences.set("4.0 beta 3", forKey: "d3dmetalVersion")
+        #expect(D3DMetalInstaller.active(inEngine: engine, preferences: preferences, records: records)?.version
+            == "4.0 beta 3")
+    }
+
     /// A toolkit's `redist/lib` holding `files`, each with the given bytes.
     private func lib(in dir: URL, _ files: [String: Data]) throws -> URL {
         let lib = dir.appendingPathComponent("redist/lib")
