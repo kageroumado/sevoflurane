@@ -49,6 +49,17 @@ struct SteamSurfaceTests {
         #expect(SteamWindowRole(popupName: "contextmenu_12") == .menu)
     }
 
+    @Test
+    func `a PopupWindow that is resizable with a minimum size is an ordinary window and the rest are dialogs`() {
+        // Steam Settings: resizable, ApplyBrowserScaleToDimensions (16 | 4096).
+        #expect(SteamWindowRole(popupName: "PopupWindow_«rf»", creationFlags: 4112) == .auxiliary)
+        // A Remote Play prompt or the hardware survey: resizable, no minimum size.
+        #expect(SteamWindowRole(popupName: "PopupWindow_RemotePlayAudioDriverDialog_«r3»", creationFlags: 16) == .dialog)
+        #expect(SteamWindowRole(popupName: "PopupWindow_«r0»", creationFlags: 0) == .dialog)
+        #expect(SteamWindowRole(popupName: "PopupWindow_«r0»", creationFlags: 4096) == .dialog)
+        #expect(SteamWindowRole(popupName: "SP Desktop_uid0", creationFlags: 16) == .desktop)
+    }
+
     // MARK: - Calls
 
     @Test

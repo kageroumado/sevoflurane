@@ -197,7 +197,10 @@ enum SteamDesktopChrome {
     /// title-bar height so its content (the friends avatar, a chat's tabs)
     /// clears the traffic lights. The friends header's SVG gradient backdrop
     /// is pulled up to the top edge. The header's stretch right of the
-    /// traffic lights is the drag handle.
+    /// traffic lights is the drag handle. A whole-window popup (Settings,
+    /// a game's Properties) overlays the strip on a `.PopupFullWindow` whose
+    /// content is sized to the viewport and already clears a title bar, so
+    /// that one takes no padding.
     static let popupChromeScript = """
     (function () {
       if (window.__sevoChrome) { window.__sevoChrome.apply(); return "reapplied"; }
@@ -210,6 +213,7 @@ enum SteamDesktopChrome {
         ".title-area-highlight, .singleWindowFocusBar { display: none !important; }",
         ".title-bar-actions.window-controls { display: none !important; }",
         "div:has(> .TitleBar.title-area) { box-sizing: content-box !important; padding-top: " + BAR + "px !important; }",
+        ".PopupFullWindow:has(> .TitleBar.title-area) { padding-top: 0 !important; }",
         "div:has(> .TitleBar.title-area) svg[class*=\\"Gradient\\"], div:has(> .TitleBar.title-area) > .currentUserContainer > svg { top: 0 !important; height: 100% !important; }"
       ].join("\\n");
     

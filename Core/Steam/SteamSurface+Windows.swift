@@ -81,7 +81,7 @@ nonisolated extension SteamSurface {
             case .chat: "chat windows"
             case .notificationToasts: "Steam's own toasts, which stay hidden"
             case .desktopOverlay, .gamepadOverlay: "the in-game overlay's panel"
-            case .popupWindow: "dialogs, placed by the app"
+            case .popupWindow: "dialogs, centered by the app; a resizable one is an ordinary window"
             }
         }
 
@@ -210,5 +210,23 @@ nonisolated extension SteamSurface {
         Entry(.message, "bCanGoForward", "a browser view's history state, in the shape the client answers with", .unchecked(unread)),
         Entry(.message, "minwidth", "a popup's size limits, in its about:blank query", .text(["minwidth"]), tokens: ["minwidth", "minheight"]),
         Entry(.message, "maxwidth", "a popup's size limits, in its about:blank query", .text(["maxwidth"]), tokens: ["maxwidth", "maxheight"]),
+        Entry(
+            .message, "createflags",
+            "a popup's creation flags, in its about:blank query: Resizable with ApplyBrowserScaleToDimensions makes a PopupWindow ordinary",
+            .text([
+                "createflags", "Resizable=\(resizablePopupFlag)]=\"Resizable\"",
+                "ApplyBrowserScaleToDimensions=\(browserScaledPopupFlag)]=\"ApplyBrowserScaleToDimensions\"",
+            ]),
+            tokens: ["createflags"],
+        ),
     ]
+
+    /// `EPopupCreationFlags.Resizable`.
+    static let resizablePopupFlag = 16
+    /// `EPopupCreationFlags.ApplyBrowserScaleToDimensions`, which Steam's
+    /// popup component sets exactly when the caller gives a minimum size.
+    static let browserScaledPopupFlag = 4096
+    /// The flags of a whole window opened as a `PopupWindow_`: resizable,
+    /// with a minimum size.
+    static let wholeWindowPopupFlags = resizablePopupFlag | browserScaledPopupFlag
 }

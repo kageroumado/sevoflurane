@@ -60,6 +60,7 @@ nonisolated extension SteamSurface {
         cssClass("currentUserContainer", "stretching the friends list's header under the macOS title bar"),
         cssClass("Gradient", "stretching the friends list's header gradient"),
         cssClass("FullModalOverlay", "finding a modal overlay its popup left up"),
+        cssClass("PopupFullWindow", "a whole-window popup, whose title strip takes no macOS title-bar padding"),
         cssClass("DialogButton", "Steam's button look for the version menu's buttons"),
         cssClass("_DialogLayout", "Steam's button look for the version menu's buttons"),
         cssClass("Primary", "Steam's primary button; the license dialog's Accept"),

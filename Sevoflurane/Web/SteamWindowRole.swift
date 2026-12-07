@@ -33,16 +33,26 @@ nonisolated enum SteamWindowRole {
     /// transparent panel over the game, shown only while the client's
     /// `RegisterForOverlayActivated` says it is active.
     case gameOverlay
-    /// Steam's generic modal dialog (`PopupWindow_…`), such as "Shutting down
-    /// Steam": a non-activating panel centered on the desktop window as its
-    /// child.
+    /// Steam's generic modal dialog (`PopupWindow_…` that is not a whole
+    /// window), such as "Shutting down Steam" or a Remote Play prompt: a
+    /// non-activating panel centered on the desktop window as its child.
     case dialog
-    /// Anything else Steam pops out: game notes, broadcasts, the overlay.
+    /// Anything else Steam pops out: Settings, a game's Properties, game
+    /// notes, broadcasts.
     case auxiliary
 
-    init(popupName: String) {
+    /// - Parameter creationFlags: The `createflags` of the popup's
+    ///   `about:blank?…` URL, Steam's `EPopupCreationFlags`. Steam opens its
+    ///   small modals and its whole windows (Settings, a game's Properties,
+    ///   the server browser) under the same `PopupWindow_` name. A whole
+    ///   window is resizable and gives a minimum size, which Steam marks with
+    ///   ApplyBrowserScaleToDimensions; the resizable confirm dialogs and
+    ///   the modal hardware survey give none and stay dialogs.
+    init(popupName: String, creationFlags: Int = 0) {
         let base = Self.base(ofPopupNamed: popupName)
-        self = Self.names.first { $0.match.matches(base: base) }?.role ?? .auxiliary
+        let named = Self.names.first { $0.match.matches(base: base) }?.role ?? .auxiliary
+        let wholeWindow = SteamSurface.wholeWindowPopupFlags
+        self = (named == .dialog && creationFlags & wholeWindow == wholeWindow) ? .auxiliary : named
     }
 
     /// How Steam spells one popup's name.

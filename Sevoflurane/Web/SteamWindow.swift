@@ -399,50 +399,60 @@ final class SteamWindow: NSObject {
     /// `window.open` returns. `parameters` is the query of the popup's
     /// `about:blank?…` URL, carrying size limits and creation flags.
     func adopt(name: String, parameters: String) {
-        guard window == nil else {
-            // The 400ms orphan fallback built the window first, as an
-            // auxiliary one; the name lands for `/windows` and menu parent
-            // lookups, and a name with a role of its own rebuilds the window
-            // for that role, so a late desktop still becomes the host's.
-            guard self.name.isEmpty, !name.isEmpty else { return }
-            self.name = name
-            let named = SteamWindowRole(popupName: name)
-            EventLog.shared.log(.window, "late adoption: orphan popup is \(name) (\(named))")
-            guard named != role else { return }
-            let wasVisible = window?.isVisible == true
-            rebuild(as: named)
-            host?.windowDidAdopt(self)
-            if wasVisible { show(activating: false) }
-            return
-        }
-        if !name.isEmpty {
-            self.name = name
-            role = SteamWindowRole(popupName: name)
-            applyOcclusionPolicy()
-        } else {
-            EventLog.shared.log(
-                .window,
-                "adopting orphan popup (\(Int(requestedSize.width))×\(Int(requestedSize.height)))",
-            )
-        }
         let query = URLComponents(string: "about:blank?" + parameters)?
             .queryItems ?? []
+        func raw(_ key: String) -> String? {
+            query.first { $0.name == key }?.value
+        }
         // `Double("nan")` and `Double("inf")` both parse; these become
         // window sizes.
         func value(_ key: String) -> CGFloat? {
-            guard let raw = query.first(where: { $0.name == key })?.value,
-                  let number = Double(raw), number.isFinite else { return nil }
+            guard let raw = raw(key), let number = Double(raw), number.isFinite else { return nil }
             return CGFloat(number)
         }
         if let width = value("minwidth"), let height = value("minheight") {
-            minimumSize = CGSize(width: width, height: height)
+            minimumSize = Self.clampedSize(width: width, height: height)
         }
         if let width = value("maxwidth"), let height = value("maxheight") {
-            maximumSize = CGSize(width: width, height: height)
+            maximumSize = Self.clampedSize(width: width, height: height)
         }
-
-        realize()
+        let creationFlags = raw("createflags").flatMap { Int($0) } ?? 0
+        guard let window else {
+            if !name.isEmpty {
+                self.name = name
+                role = SteamWindowRole(popupName: name, creationFlags: creationFlags)
+                applyOcclusionPolicy()
+            } else {
+                EventLog.shared.log(
+                    .window,
+                    "adopting orphan popup (\(Int(requestedSize.width))×\(Int(requestedSize.height)))",
+                )
+            }
+            realize()
+            host?.windowDidAdopt(self)
+            return
+        }
+        // The 400ms orphan fallback built the window first, as an auxiliary
+        // one; the name lands for `/windows` and menu parent lookups, and a
+        // name with a role of its own rebuilds the window for that role, so a
+        // late desktop still becomes the host's.
+        guard self.name.isEmpty, !name.isEmpty else { return }
+        self.name = name
+        let named = SteamWindowRole(popupName: name, creationFlags: creationFlags)
+        EventLog.shared.log(.window, "late adoption: orphan popup is \(name) (\(named))")
+        guard named != role else {
+            // Same window, now with the limits its name came with. A
+            // `PopupWindow_` centers on the desktop, unless it rides over a
+            // game, where realize() centered it on the overlay.
+            if let minimumSize { window.contentMinSize = minimumSize }
+            if let maximumSize { window.contentMaxSize = maximumSize }
+            if isCenteredPopup, host?.overlayChildLevel == nil { place(window) }
+            return
+        }
+        let wasVisible = window.isVisible
+        rebuild(as: named)
         host?.windowDidAdopt(self)
+        if wasVisible { show(activating: false) }
     }
 
     // MARK: - Visibility

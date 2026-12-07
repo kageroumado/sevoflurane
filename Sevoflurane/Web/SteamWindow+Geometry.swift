@@ -7,7 +7,7 @@ extension SteamWindow {
         if role == .login {
             // Steam's own centering lands bottom-left here.
             window.center()
-        } else if role == .dialog {
+        } else if role == .dialog || requestedOrigin == nil && isCenteredPopup {
             centerOnDesktop(window)
         } else if let requestedOrigin {
             window.setFrameOrigin(
@@ -36,6 +36,13 @@ extension SteamWindow {
                 + "which is on no display — centering instead",
         )
         window.center()
+    }
+
+    /// Whether Steam opened this through its modal popup component, which
+    /// asks to be centered on the window it came from (`center_on_window`);
+    /// Settings is one.
+    var isCenteredPopup: Bool {
+        name.hasPrefix(SteamSurface.Popup.popupWindow.rawValue)
     }
 
     /// Centers a dialog on the visible desktop window, or on the screen.
