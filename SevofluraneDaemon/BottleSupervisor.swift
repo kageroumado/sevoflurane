@@ -280,6 +280,9 @@ final class BottleSupervisor {
     /// Whether the current services outage already got its one page reload —
     /// the next escalation is a client restart.
     private var serviceRecoveryTried = false
+    /// Whether this daemon already sampled a client whose services never
+    /// came up. One episode names the wait; every later restart repeats it.
+    private var servicesEvidenceKept = false
     /// Whether the current crash loop already got its one hygiene pass
     /// (htmlcache purge + headless client repair) — the next stop is `gaveUp`.
     var hygieneTried = false
@@ -314,6 +317,13 @@ final class BottleSupervisor {
     /// When the current client launch began, for the boot-audit line at the
     /// healthy transition.
     var clientStartedAt: ContinuousClock.Instant?
+    /// ``clientStartedAt`` on the wall clock, which dump file dates are on.
+    private var clientLaunchDate: Date? {
+        clientStartedAt.map { started in
+            let elapsed = (ContinuousClock.now - started).components
+            return Date.now.addingTimeInterval(-(Double(elapsed.seconds) + Double(elapsed.attoseconds) * 1e-18))
+        }
+    }
     /// Set once quit teardown begins; blocks every path that could relaunch
     /// the client mid-teardown.
     var isQuitting = false
@@ -935,12 +945,7 @@ final class BottleSupervisor {
             log.log(.client, "services dead with a Wine dialog up — restarting the client")
             await restartClient(reason: "client UI session dead, Steam's watchdog dialog visible")
         } else if serviceRecoveryTried {
-            log.log(
-                .client,
-                "Steam services still down after a reload — "
-                    + "the client's UI session is dead; restarting the client",
-            )
-            await restartClient(reason: "client UI session dead (services never initialized)")
+            await restartClientWithoutServices()
         } else {
             serviceRecoveryTried = true
             log.log(.page, "Steam services never initialized — reloading the UI")
@@ -948,6 +953,22 @@ final class BottleSupervisor {
             await app.send(.reload)
             fault = .degraded("reloading the UI…")
         }
+    }
+
+    /// A reload did not bring the services up: the client's UI session is
+    /// dead. The first such client this daemon meets is sampled before it
+    /// goes, so the report names what it waited on.
+    private func restartClientWithoutServices() async {
+        log.log(
+            .client,
+            "Steam services still down after a reload — "
+                + "the client's UI session is dead; restarting the client",
+        )
+        if !servicesEvidenceKept {
+            servicesEvidenceKept = true
+            await keepStuckClientEvidence(.services, since: clientLaunchDate ?? .now)
+        }
+        await restartClient(reason: "client UI session dead (services never initialized)")
     }
 
     /// Re-derives health and logs the message only when the verdict moved.

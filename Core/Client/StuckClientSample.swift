@@ -14,6 +14,9 @@ nonisolated enum StuckClientSample {
         case mainThread = "main-thread"
         /// Steam's DevTools port stopped answering.
         case devTools = "devtools"
+        /// The client answers, but Steam's UI never finished starting its
+        /// services: no sign-in window, no library.
+        case services
     }
 
     // MARK: - Bounds

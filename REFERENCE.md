@@ -619,7 +619,8 @@ Environment at its next launch, `PROTON_USE_WINED3D` and
   asleep is woken in place), and a restart that itself stalls is freed by
   force-quitting the client.
 - Before a client that stopped answering is restarted (on its main thread,
-  or on its DevTools port), `steam.exe` and its web helpers are sampled, and
+  or on its DevTools port), and before the first restart of a client whose
+  services never started, `steam.exe` and its web helpers are sampled, and
   the samples (gzip), the end of the Wine log and the dumps Steam wrote
   meanwhile go to a folder of their own in
   `~/Library/Logs/Sevoflurane-stuck-steam`, so the wait can be named. The
