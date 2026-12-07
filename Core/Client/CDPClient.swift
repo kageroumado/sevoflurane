@@ -20,13 +20,20 @@ actor CDPClient {
 
     /// Fires for every `Runtime.bindingCalled` payload on the `__sevo` binding.
     private let onPush: @Sendable (String) async -> Void
+    /// Fires for every console message and uncaught exception once the
+    /// `Runtime` domain is on, starting with the console CDP replays.
+    private let onConsole: (@Sendable (ClientConsoleMessage) async -> Void)?
     private var task: URLSessionWebSocketTask?
     private var nextID = 0
     private var pending: [Int: CheckedContinuation<String?, any Error>] = [:]
     private(set) var isClosed = false
 
-    init(onPush: @escaping @Sendable (String) async -> Void) {
+    init(
+        onPush: @escaping @Sendable (String) async -> Void,
+        onConsole: (@Sendable (ClientConsoleMessage) async -> Void)? = nil,
+    ) {
         self.onPush = onPush
+        self.onConsole = onConsole
     }
 
     /// Tries both loopback families, since Wine binds either. Each discovery
@@ -126,12 +133,22 @@ actor CDPClient {
                 await onPush(payload)
             }
         }
+        if let onConsole {
+            let (messages, consoleContinuation) = AsyncStream.makeStream(of: ClientConsoleMessage.self)
+            consoleSink = consoleContinuation
+            Task {
+                for await message in messages {
+                    await onConsole(message)
+                }
+            }
+        }
         Task { await pump() }
         guard consumingBindings else { return }
         _ = try await send(method: "Runtime.enable", params: [:])
     }
 
     private var pushSink: AsyncStream<String>.Continuation?
+    private var consoleSink: AsyncStream<ClientConsoleMessage>.Continuation?
 
     func disconnect() {
         markClosed()
@@ -268,6 +285,8 @@ actor CDPClient {
                       params["name"] as? String == "__sevo",
                       let payload = params["payload"] as? String {
                 pushSink?.yield(payload)
+            } else if let consoleSink, let message = ClientConsoleMessage(event: reply) {
+                consoleSink.yield(message)
             }
         }
     }
@@ -280,6 +299,8 @@ actor CDPClient {
         pending.removeAll()
         pushSink?.finish()
         pushSink = nil
+        consoleSink?.finish()
+        consoleSink = nil
         // A close frame, so CEF tears the session down itself.
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil

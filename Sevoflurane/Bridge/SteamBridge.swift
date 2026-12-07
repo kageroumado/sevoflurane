@@ -49,6 +49,7 @@ actor SteamBridge {
     /// The connection attempt every ``ensureCDP()`` caller waits on; a
     /// waiter's cancellation ends only its own wait.
     private var cdpTask: Task<Void, Never>?
+    private var consoleTrail = ClientConsoleTrail()
     private var connectWaiters: [Int: CheckedContinuation<CDPClient, any Error>] = [:]
     private var connectWaiterSeq = 0
     var pages: [ObjectIdentifier: PageSession] = [:]
@@ -421,14 +422,16 @@ actor SteamBridge {
     }
 
     private func startConnection() {
+        consoleTrail.newConnection()
         cdpTask = Task { [weak self] in
             let connect = PerfProbe.bridge.beginInterval("CDPConnect")
             defer { PerfProbe.bridge.endInterval("CDPConnect", connect) }
             // Re-captured: a @Sendable closure may not reference the outer
             // `weak self` box.
-            let client = CDPClient(onPush: { [weak self] payload in
-                await self?.deliverCallback(payload)
-            })
+            let client = CDPClient(
+                onPush: { [weak self] payload in await self?.deliverCallback(payload) },
+                onConsole: { [weak self] message in await self?.noteConsole(message) },
+            )
             do {
                 let tunnel = try await withDeadline(Self.connectBudget) {
                     try await client.connect(port: BridgePorts.cdp)
@@ -447,6 +450,12 @@ actor SteamBridge {
                 await self?.settleConnection(.failure(error))
             }
         }
+    }
+
+    /// Logs the client console lines that trace Steam's startup.
+    private func noteConsole(_ message: ClientConsoleMessage) {
+        guard let line = consoleTrail.line(for: message) else { return }
+        log(.bridge, "client console — \(line)")
     }
 
     private func settleConnection(_ outcome: Result<CDPClient, any Error>) {
