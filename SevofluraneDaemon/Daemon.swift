@@ -67,6 +67,7 @@ final class Daemon {
             "daemon up (pid \(getpid())) — it owns the bottle from here",
         )
         supervisor.start()
+        WineLog.cap.arm()
         watchForOrphans()
         return .serving
     }
@@ -82,6 +83,9 @@ final class Daemon {
             var reaper = WineOrphanReaper()
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.orphanInterval)
+                // A log made after the daemon started, or replaced since, is
+                // picked up here; the call does nothing while the watch runs.
+                WineLog.cap.arm()
                 let found = await Task.detached(priority: .utility) { WineOrphans.find() }.value
                 let ended = WineOrphans.end(reaper.confirm(found))
                 guard !ended.isEmpty else { continue }

@@ -86,20 +86,24 @@ nonisolated enum WineLog {
         return String(token[token.index(after: sign)...])
     }
 
-    /// A handle appending to the log after a header naming the launch,
-    /// rotated past ``rotateOverBytes``. Never rotate by renaming:
-    /// services.exe and winedevice.exe hold the file open from prefix boot and
-    /// would keep writing to the renamed inode.
+    /// A handle appending to the log after a header naming the launch, with
+    /// the log held under ``rotateOverBytes`` from then on (``cap``).
     static func handle(labeled label: String) -> FileHandle? {
-        handle(labeled: label, at: fileURL, rotatingOver: rotateOverBytes)
+        defer { cap.arm() }
+        return handle(labeled: label, at: fileURL, rotatingOver: rotateOverBytes)
     }
+
+    /// Bounds the log while Wine writes to it: a client stays up for days, and
+    /// its processes write past any check made when a launch opens the log.
+    /// The daemon arms it as it starts, so a client it adopts is bounded too.
+    static let cap = LogCap(url: fileURL, limit: rotateOverBytes)
 
     /// The same handle for a log at `url`, rotated past `limit` bytes.
     ///
     /// Opened `O_APPEND`: a shared offset would carry inheriting writers past
     /// a truncation and leave a hole of NUL bytes before their next line.
     static func handle(labeled label: String, at url: URL, rotatingOver limit: Int) -> FileHandle? {
-        rotateIfLarge(url, over: limit)
+        LogCap.rotateIfLarge(url, over: limit)
         let descriptor = open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
         guard descriptor >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
@@ -120,14 +124,4 @@ nonisolated enum WineLog {
     }
 
     private static let rotateOverBytes = 20_000_000
-
-    private static func rotateIfLarge(_ url: URL, over limit: Int) {
-        let manager = FileManager.default
-        guard let size = (try? manager.attributesOfItem(atPath: url.path))?[.size] as? Int,
-              size > limit else { return }
-        let old = url.deletingPathExtension().appendingPathExtension("old.log")
-        try? manager.removeItem(at: old)
-        try? manager.copyItem(at: url, to: old)
-        truncate(url.path, 0)
-    }
 }

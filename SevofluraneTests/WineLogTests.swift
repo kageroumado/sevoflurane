@@ -99,3 +99,102 @@ struct WineLogRotationTests {
         #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("wine.old.log").path))
     }
 }
+
+/// How the log stays bounded while processes that are not ours keep writing.
+struct LogCapTests {
+    private func scratch() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("logcap-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private func size(of url: URL) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int) ?? -1
+    }
+
+    @Test
+    func `a writer that never stops is held under the cap while it writes`() async throws {
+        let directory = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("wine.log")
+        let writer = try #require(WineLog.handle(labeled: "client", at: url, rotatingOver: 10000))
+        let cap = LogCap(url: url, limit: 10000, rest: .milliseconds(10))
+        cap.arm()
+        cap.settle()
+        defer { cap.disarm() }
+
+        // A client that stays up and keeps writing, with no launch to open the
+        // log again: 110 KB in all.
+        let line = Data("0120:trace:seh:dispatch_exception code=e06d7363 flags=1\n".utf8)
+        var largest = 0
+        for _ in 0 ..< 40 {
+            for _ in 0 ..< 50 { try writer.write(contentsOf: line) }
+            try await Task.sleep(for: .milliseconds(15))
+            largest = max(largest, size(of: url))
+        }
+        try writer.close()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while size(of: url) > 10000, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        #expect(largest < 60000)
+        #expect(size(of: url) <= 10000)
+        let old = directory.appendingPathComponent("wine.old.log")
+        #expect(size(of: old) > 0)
+        #expect(size(of: old) <= 20000)
+        #expect(try !Data(contentsOf: url).contains(0))
+    }
+
+    @Test
+    func `rotation sets aside only the tail, from a whole line`() throws {
+        let directory = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("wine.log")
+        let lines = (0 ..< 500).map { "line \($0) of the trail\n" }.joined()
+        try Data(lines.utf8).write(to: url)
+
+        #expect(LogCap.rotateIfLarge(url, over: 1000))
+
+        #expect(size(of: url) == 0)
+        let old = try String(contentsOf: directory.appendingPathComponent("wine.old.log"), encoding: .utf8)
+        #expect(old.utf8.count <= 1000)
+        #expect(old.hasPrefix("line "))
+        #expect(old.hasSuffix("line 499 of the trail\n"))
+        #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("wine.old.log.partial").path))
+    }
+
+    @Test
+    func `a run's trail is read across a rotation`() throws {
+        let directory = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("wine.log")
+        let writer = try #require(WineLog.handle(labeled: "client", at: url, rotatingOver: 1000))
+        try writer.write(contentsOf: Data((String(repeating: "x", count: 600) + "\n").utf8))
+        let runStart = LogCap.position(of: url)
+        try writer.write(contentsOf: Data("sevo:run pid=7 exe=a.exe appid=480\n".utf8))
+        try writer.write(contentsOf: Data((String(repeating: "y", count: 600) + "\n").utf8))
+
+        #expect(LogCap.rotateIfLarge(url, over: 1000))
+        try writer.write(contentsOf: Data("after the rotation\n".utf8))
+        try writer.close()
+
+        #expect(LogCap.position(of: url) > runStart)
+        let read = String(decoding: LogCap.growth(of: url, since: runStart, atMost: 1_000_000).data, as: UTF8.self)
+        #expect(read.hasPrefix("sevo:run pid=7 exe=a.exe appid=480\n"))
+        #expect(read.hasSuffix("after the rotation\n"))
+        #expect(LogCap.growth(of: url, since: LogCap.position(of: url), atMost: 1_000_000).data.isEmpty)
+    }
+
+    @Test
+    func `a log under the bound is left alone`() throws {
+        let directory = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("wine.log")
+        try Data("short\n".utf8).write(to: url)
+
+        #expect(!LogCap.rotateIfLarge(url, over: 1000))
+        #expect(size(of: url) == 6)
+    }
+}

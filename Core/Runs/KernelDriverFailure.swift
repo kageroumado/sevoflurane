@@ -130,10 +130,7 @@ nonisolated enum KernelDriverFailure {
         var last = Outcome.nothing
         while clock.now < deadline {
             try? await Task.sleep(for: pollEvery)
-            guard let handle = try? FileHandle(forReadingFrom: log) else { continue }
-            defer { try? handle.close() }
-            guard (try? handle.seek(toOffset: offset)) != nil,
-                  let data = try? handle.readToEnd() else { continue }
+            let data = LogCap.growth(of: log, since: offset, atMost: .max).data
             let counted = frames()
             last = outcome(in: String(decoding: data, as: UTF8.self), program: exe) { counted[$0] }
             if last == .presented { return nil }
@@ -172,7 +169,8 @@ nonisolated enum KernelDriverFailure {
         "start.exe", "svchost.exe", "tabtip.exe", "wineboot.exe", "winedbg.exe", "winedevice.exe",
     ]
 
+    /// Where the log ends now, as ``watch(from:program:log:frames:)`` takes it.
     static func size(of url: URL = WineLog.fileURL) -> UInt64 {
-        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.uint64Value ?? 0
+        LogCap.position(of: url)
     }
 }

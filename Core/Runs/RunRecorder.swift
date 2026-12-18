@@ -477,23 +477,18 @@ final nonisolated class RunRecorder {
         }
     }
 
-    /// The renderer and decoded-nothing lines the Wine log gained from `offset`, and where the read
-    /// stopped: after the last whole line. A log shorter than `offset` was replaced and is read
-    /// from its start; growth past ``maximumTailBytes`` is skipped to its last stretch.
+    /// The renderer and decoded-nothing lines the Wine log gained from `offset`, a
+    /// ``LogCap/position(of:)``, and where the read stopped: after the last whole line. Growth past
+    /// ``maximumTailBytes`` is skipped to its last stretch.
     static func provenance(in url: URL, from offset: UInt64) -> (lines: String, end: UInt64) {
-        let size = size(of: url)
-        var start = size < offset ? 0 : offset
-        guard size > start, let handle = try? FileHandle(forReadingFrom: url) else { return ("", start) }
-        defer { try? handle.close() }
-        let skipped = size - start > UInt64(maximumTailBytes)
-        if skipped { start = size - UInt64(maximumTailBytes) }
-        guard (try? handle.seek(toOffset: start)) != nil,
-              let data = try? handle.read(upToCount: Int(size - start)),
-              let lastNewline = data.lastIndex(of: UInt8(ascii: "\n")) else { return ("", start) }
+        let growth = LogCap.growth(of: url, since: offset, atMost: maximumTailBytes)
+        let data = growth.data
+        let start = growth.end - UInt64(data.count)
+        guard let lastNewline = data.lastIndex(of: UInt8(ascii: "\n")) else { return ("", start) }
         let whole = data[data.startIndex ... lastNewline]
         var lines = whole.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true)
         // The first line of a skipped-to stretch starts mid-line.
-        if skipped, !lines.isEmpty { lines.removeFirst() }
+        if growth.clipped, !lines.isEmpty { lines.removeFirst() }
         let kept = lines.lazy
             .map { String(decoding: $0, as: UTF8.self) }
             .filter {
@@ -784,26 +779,19 @@ final nonisolated class RunRecorder {
             .appendingPathComponent("logs/gameprocess_log.txt")
     }
 
-    /// What `url` gained from `offset`, at most ``maximumTailBytes`` of its end. A file shorter
-    /// than the offset was truncated (Steam rewrites its log at each client start) and is read from
-    /// its start.
+    /// What `url` gained from `offset`, a ``LogCap/position(of:)``, at most ``maximumTailBytes``
+    /// of its end. A file that ends before the offset was truncated (Steam rewrites its log at each
+    /// client start) and is read from its start.
     fileprivate static func text(of url: URL, from offset: UInt64) -> String {
-        let size = size(of: url)
-        let start = size < offset ? 0 : offset
-        guard size > start, let handle = try? FileHandle(forReadingFrom: url) else { return "" }
-        defer { try? handle.close() }
-        let length = min(Int(size - start), maximumTailBytes)
-        guard (try? handle.seek(toOffset: size - UInt64(length))) != nil,
-              let data = try? handle.read(upToCount: length) else { return "" }
-        return String(decoding: data, as: UTF8.self)
+        String(decoding: LogCap.growth(of: url, since: offset, atMost: maximumTailBytes).data, as: UTF8.self)
     }
 
     /// How much of a log's growth is read at a run's end: a verbose channel overnight writes
     /// gigabytes, and the ending is at the end.
     private static let maximumTailBytes = 4_000_000
 
+    /// Where a log ends now, as ``text(of:from:)`` and ``provenance(in:from:)`` take it.
     private static func size(of url: URL) -> UInt64 {
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-        return (attributes?[.size] as? NSNumber)?.uint64Value ?? 0
+        LogCap.position(of: url)
     }
 }
