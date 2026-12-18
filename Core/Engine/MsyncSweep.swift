@@ -66,10 +66,12 @@ nonisolated enum MsyncSweep {
     }
 
     /// The report the server finished after `date`; the summary line is written
-    /// last, so a file without one is still being written.
+    /// last, so a file without one is still being written. The date is read
+    /// from the file system each time: `URL` resource values stay cached on a
+    /// thread whose run loop never turns, and would keep an earlier report's.
     private static func read(_ url: URL, writtenSince date: Date) -> Report? {
-        guard let written = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
-            .contentModificationDate,
+        guard let written = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate]
+            as? Date,
             written >= date.addingTimeInterval(-0.5),
             let text = try? String(contentsOf: url, encoding: .utf8)
         else { return nil }
