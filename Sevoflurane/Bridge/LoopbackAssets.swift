@@ -23,12 +23,31 @@ nonisolated enum LoopbackAssets {
     /// ``clientOrigin``.
     static let pathPrefix = "/__loopback"
 
-    /// Endpoints only the client answers (synthesized in memory, or read from
-    /// `userdata`, which the bridge withholds), so the bridge fetches them
-    /// inside CEF.
+    /// Endpoints only the client answers (synthesized in memory, read from
+    /// `userdata`, which the bridge withholds, or kept in `appcache` under
+    /// names of the client's own), so the bridge fetches them inside CEF.
+    /// `/clientassets/` is avatars, achievement icons and library heroes: an
+    /// avatar's URL is `/clientassets/avatars/<hash>.jpg` and its file
+    /// `appcache/avatarcache/<hh>/<hash>.jpg`, and the client downloads one it
+    /// does not hold yet.
     static let clientSynthesized = [
-        "/windows/icon", "/overlays/thumbnail", "/gamerecordings/", "/screenshots/",
+        "/windows/icon", "/overlays/thumbnail", "/gamerecordings/", "/screenshots/", "/clientassets/",
     ]
+
+    /// The path on the client's origin a request to this server asks for, or
+    /// nil when it asks for a file of the UI's. Under ``pathPrefix`` it is
+    /// what follows the prefix. A client endpoint is also answered at the
+    /// root: the bundle writes some as rooted paths with no origin
+    /// (`/clientassets/achievements/<appid>/<icon>`,
+    /// `BuildCachedAchievementIconURL`), which in CEF resolve against the
+    /// page's own origin and here against this server's, past the serve-time
+    /// rewrite, which only sees the origin's literal.
+    static func clientPath(of requestPath: String) -> String? {
+        if requestPath.hasPrefix(pathPrefix + "/") {
+            return unprefixed(String(requestPath.dropFirst(pathPrefix.count)))
+        }
+        return isClientSynthesized(requestPath) ? requestPath : nil
+    }
 
     /// A path under ``pathPrefix`` with the route's own URL stripped from its
     /// head, as often as it repeats. The bundle prefixes a value with the

@@ -93,6 +93,35 @@ struct LoopbackRewriteTests {
     }
 
     @Test
+    func `avatars, achievement icons and library heroes are asked of the client`() {
+        #expect(LoopbackAssets.isClientSynthesized("/clientassets/avatars/5e77c18b8501ddeb2cfca4524a1d008c421dc2c3_full.jpg"))
+        #expect(LoopbackAssets.isClientSynthesized("/clientassets/achievements/646570/92a08788e62ec08c84036cacb60524e16d56d9ed.jpg"))
+        #expect(LoopbackAssets.isClientSynthesized(
+            "/clientassets/libraryhero/646570/d0b7b28495a737990201c210d11418e3ff149966/library_hero.jpg",
+        ))
+        #expect(!LoopbackAssets.isClientSynthesized("/clientassets/avatars/../../config/loginusers.vdf"))
+    }
+
+    @Test
+    func `a client endpoint the bundle wrote as a rooted path is answered at the root`() {
+        // `BuildCachedAchievementIconURL` returns the path with no origin, so
+        // the image asks this server's root for it.
+        let icon = "/clientassets/achievements/646570/92a08788e62ec08c84036cacb60524e16d56d9ed.jpg"
+        #expect(LoopbackAssets.clientPath(of: icon) == icon)
+        #expect(LoopbackAssets.clientPath(of: LoopbackAssets.pathPrefix + icon) == icon)
+        #expect(LoopbackAssets.clientPath(of: "/clientassets/%2e%2e/config/config.vdf") == nil)
+    }
+
+    @Test
+    func `the UI's own files are not taken for client paths`() {
+        #expect(LoopbackAssets.clientPath(of: "/index.html") == nil)
+        #expect(LoopbackAssets.clientPath(of: "/images/ico_achievements.png") == nil)
+        #expect(LoopbackAssets.clientPath(of: "/screensavers/a.webm") == nil)
+        #expect(LoopbackAssets.clientPath(of: "/__loopback") == nil)
+        #expect(LoopbackAssets.clientPath(of: "/__loopback/public/images/avatar.png") == "/public/images/avatar.png")
+    }
+
+    @Test
     func `a client endpoint's head does not carry a path out of it`() {
         #expect(!LoopbackAssets.isClientSynthesized("/screenshots/../config/loginusers.vdf"))
         #expect(!LoopbackAssets.isClientSynthesized("/gamerecordings/%2e%2e/userdata/1/config/localconfig.vdf"))

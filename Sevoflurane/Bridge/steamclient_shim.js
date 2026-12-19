@@ -329,7 +329,18 @@
 
   /* Steam passes binary as ArrayBuffers and as typed-array views; JSON drops
      both, so they cross the bridge as base64 envelopes that carry the view
-     type — some callbacks reject an ArrayBuffer where a Uint8Array is due. */
+     type — some callbacks reject an ArrayBuffer where a Uint8Array is due.
+
+     The client also builds URLs on its own origin in native code and hands
+     them over as plain strings, which the serve-time rewrite of the bundle
+     never sees: an app's details carry its library hero as
+     https://steamloopback.host/clientassets/libraryhero/<appid>/<hash>/<file>,
+     and the bundle sets that as an image's src untouched. WebKit has no such
+     host, so these come in under this page's loopback route, where the bridge
+     answers them. Only /clientassets/ does: the client's other URLs arrive as
+     paths the bundle prefixes itself. */
+  var CLIENT_ASSETS = "https://steamloopback.host/clientassets/";
+  var LOOPBACK_ASSETS = location.origin + "/__loopback/clientassets/";
   function enc(v) {
     if (v instanceof ArrayBuffer) return { __sevoBin: b64(new Uint8Array(v)), __sevoView: "" };
     if (ArrayBuffer.isView(v)) {
@@ -345,6 +356,9 @@
     return v;
   }
   function dec(v) {
+    if (typeof v === "string") {
+      return v.lastIndexOf(CLIENT_ASSETS, 0) === 0 ? LOOPBACK_ASSETS + v.slice(CLIENT_ASSETS.length) : v;
+    }
     if (v && typeof v === "object" && typeof v.__sevoBin === "string") {
       var s = atob(v.__sevoBin), u = new Uint8Array(s.length);
       for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);

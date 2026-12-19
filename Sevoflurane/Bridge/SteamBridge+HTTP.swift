@@ -198,13 +198,13 @@ extension SteamBridge {
 
     // MARK: - The client's own origin
 
-    /// `GET /__loopback/<path>`: static assets from the Steam install, and
-    /// the paths CEF synthesizes fetched from inside the client.
-    func handleLoopbackRequest(_ request: HTTPRequest) async -> HTTPResponse {
+    /// `GET /__loopback/<path>`, or a client endpoint asked for at the root
+    /// (``LoopbackAssets/clientPath(of:)``): static assets from the Steam
+    /// install, and the paths CEF synthesizes fetched from inside the client.
+    func handleLoopbackRequest(_ request: HTTPRequest, path: String) async -> HTTPResponse {
         guard request.method == "GET" || request.method == "HEAD" else {
             return .error(405, "Method \(request.method) Not Allowed")
         }
-        let path = LoopbackAssets.unprefixed(String(request.path.dropFirst(LoopbackAssets.pathPrefix.count)))
         if LoopbackAssets.isClientSynthesized(path) {
             let target = request.query.isEmpty ? path : path + "?" + request.query
             return await fetchFromClient(target)

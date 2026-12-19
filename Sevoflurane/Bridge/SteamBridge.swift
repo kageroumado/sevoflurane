@@ -205,8 +205,8 @@ actor SteamBridge {
         if request.method == "GET", request.path.hasPrefix(Self.customImagesPrefix) {
             return Self.handleCustomImageRequest(request)
         }
-        if request.path.hasPrefix(LoopbackAssets.pathPrefix + "/") {
-            return await handleLoopbackRequest(request)
+        if let path = LoopbackAssets.clientPath(of: request.path) {
+            return await handleLoopbackRequest(request, path: path)
         }
         guard request.method == "GET" else { return .error(405, "Method Not Allowed") }
         return Self.serveFile(under: SteamBottle.steamui, path: request.path)
